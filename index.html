@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ICU 약물 용량 변환기 (mcg/kg/min ↔ cc/hr)</title>
+<style>
+  :root{
+    --bg:#f7f7f5; --card:#ffffff; --card2:#f1efe8; --line:rgba(0,0,0,.12);
+    --tx:#1a1a18; --tx2:#5f5e5a; --info-bg:#e6f1fb; --info-tx:#0c447c; --info-line:#85b7eb;
+    --radius:12px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#1c1c1a; --card:#26262410; --card2:#2c2c2a; --line:rgba(255,255,255,.14);
+      --tx:#f1efe8; --tx2:#b4b2a9; --info-bg:#0c447c40; --info-tx:#b5d4f4; --info-line:#185fa5;
+    }
+    body{background:#1c1c1a !important;}
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:24px 16px; background:var(--bg); color:var(--tx);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+    line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:640px; margin:0 auto;}
+  h1{font-size:20px; font-weight:600; margin:0 0 4px;}
+  .sub{font-size:13px; color:var(--tx2); margin:0 0 20px;}
+  .tabs{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px;}
+  button{
+    font-family:inherit; cursor:pointer; background:var(--card); color:var(--tx);
+    border:.5px solid var(--line); border-radius:8px; padding:6px 14px; font-size:13px;
+    transition:transform .08s;
+  }
+  button:active{transform:scale(.97);}
+  button.active{background:var(--info-bg); color:var(--info-tx); border-color:var(--info-line);}
+  .panel{background:var(--card2); border-radius:var(--radius); padding:16px 20px; margin-bottom:20px;}
+  .row{display:flex; align-items:center; gap:12px; margin-bottom:14px;}
+  .row:last-child{margin-bottom:0;}
+  label{font-size:14px; color:var(--tx2); min-width:74px;}
+  select,input[type=number]{
+    font-family:inherit; font-size:15px; padding:8px 10px; border:.5px solid var(--line);
+    border-radius:8px; background:var(--card); color:var(--tx);
+  }
+  select{flex:1;}
+  input[type=range]{flex:1; accent-color:#185fa5;}
+  .out{font-size:14px; font-weight:600; min-width:56px; text-align:right;}
+  .conc{font-size:13px; color:var(--tx2); margin-bottom:14px;}
+  .units{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
+  .units button{font-size:12px; padding:5px 9px;}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px;}
+  .big{background:var(--info-bg); border-radius:8px; padding:16px;}
+  .big .lbl{font-size:13px; color:var(--info-tx); margin:0 0 4px;}
+  .big .val{font-size:26px; font-weight:600; color:var(--info-tx); margin:0;}
+  .big .val small{font-size:15px;}
+  .sm{background:var(--card2); border-radius:8px; padding:16px;}
+  .sm .lbl{font-size:13px; color:var(--tx2); margin:0 0 4px;}
+  .sm .val{font-size:20px; font-weight:600; margin:0;}
+  .sm .val small{font-size:13px; color:var(--tx2); font-weight:400;}
+  .note{font-size:13px; color:var(--tx2);}
+  .disclaimer{font-size:12px; color:var(--tx2); margin-top:24px; padding-top:16px; border-top:.5px solid var(--line);}
+  b{font-weight:600;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ICU 약물 용량 변환기</h1>
+  <p class="sub">mcg/kg/min · mg/hr · cc/hr 자동 변환</p>
+
+  <div class="tabs" id="cat-tabs"></div>
+
+  <div class="panel">
+    <div class="row"><select id="drug"></select></div>
+    <div class="conc" id="conc-info"></div>
+    <div class="row">
+      <label>체중</label>
+      <input type="range" id="wt" min="2" max="120" value="60" step="1">
+      <span class="out" id="wt-out">60 kg</span>
+    </div>
+    <div class="units" id="unit-row"></div>
+    <div class="row">
+      <label id="dose-label">용량</label>
+      <input type="range" id="dose" min="0" max="100" value="5" step="0.01">
+      <input type="number" id="dose-num" value="5" step="0.1" style="width:90px;">
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="big">
+      <p class="lbl">투여 속도</p>
+      <p class="val"><span id="cc-out">0</span> <small>cc/hr</small></p>
+    </div>
+    <div class="sm" id="mg-card">
+      <p class="lbl">시간당 약물량</p>
+      <p class="val"><span id="mg-out">0</span> <small>mg/hr</small></p>
+    </div>
+  </div>
+
+  <div class="note" id="range-note"></div>
+
+  <p class="disclaimer">
+    본 도구는 참고용 계산기입니다. 실제 약물 투여는 반드시 처방, 기관 프로토콜, 약제 라벨을 확인한 뒤 진행하십시오.
+    변환식: cc/hr = (mcg/kg/min × 체중 × 60 ÷ 1000) ÷ 농도(mg/cc)
+  </p>
+</div>
+
+<script>
+const DRUGS = [
+  {cat:"승압/강심", n:"Perdipine", amt:10, vol:10, defUnit:"mg/hr", min:3, max:15, note:"3-15 mg/hr"},
+  {cat:"승압/강심", n:"Epinephrine", amt:2, vol:100, defUnit:"mcg/kg/min", min:0.1, max:0.5, note:"0.1-0.5 mcg/kg/min (CPR, 저혈압)"},
+  {cat:"승압/강심", n:"Norpinephrine", amt:4, vol:100, defUnit:"mcg/kg/min", min:0.01, max:3, note:"0.01-3 mcg/kg/min (shock)"},
+  {cat:"승압/강심", n:"Norpinephrine(심)", amt:8, vol:100, defUnit:"mcg/kg/min", min:0.1, max:0.5, note:"0.1-0.5 mcg/kg/min (CPR)"},
+  {cat:"승압/강심", n:"Vasopressin", amt:60, vol:60, defUnit:"U/min", min:0.01, max:0.07, note:"0.01-0.07 U/min", unitVal:"U"},
+  {cat:"승압/강심", n:"Dopamine", amt:400, vol:200, defUnit:"mcg/kg/min", min:0, max:20, note:"용량별 효과 상이"},
+  {cat:"승압/강심", n:"Dobutamine", amt:500, vol:250, defUnit:"mcg/kg/min", min:0.5, max:40, note:"0.5-40 mcg/kg/min"},
+
+  {cat:"진정제", n:"Ketamine", amt:500, vol:100, defUnit:"mcg/kg/min", min:5, max:20, note:"5-20 mcg/kg/min"},
+  {cat:"진정제", n:"Midazolam", amt:60, vol:100, defUnit:"mg/kg/hr", min:0.3, max:1.67, note:"0.3-1.67 mg/kg/hr"},
+  {cat:"진정제", n:"Precedex", amt:0.4, vol:100, defUnit:"mcg/kg/hr", min:0.2, max:0.7, note:"0.2-0.7 mcg/kg/hr"},
+  {cat:"진정제", n:"Propofol", amt:1000, vol:50, defUnit:"mcg/kg/min", min:5, max:80, note:"5-80 mcg/kg/min"},
+
+  {cat:"진통제", n:"Alfentanil", amt:10, vol:100, defUnit:"cc/hr", min:10, max:144, note:"10-144 cc/hr"},
+  {cat:"진통제", n:"Fentanyl", amt:1, vol:100, defUnit:"mcg/hr", min:40, max:600, note:"40-600 mcg/hr"},
+  {cat:"진통제", n:"Morphine", amt:20, vol:100, defUnit:"mg/hr", min:2, max:30, note:"2-30 mg/hr"},
+  {cat:"진통제", n:"Remifentanil", amt:2, vol:100, defUnit:"mcg/hr", min:30, max:900, note:"30-900 mcg/hr (=1.5-45 cc/hr)"},
+  {cat:"진통제", n:"Sufentanil", amt:0.25, vol:100, defUnit:"mcg/kg/hr", min:0.3, max:0.9, note:"0.3-0.9 mcg/kg/hr"},
+
+  {cat:"근이완제", n:"Vecaron", amt:10, vol:100, defUnit:"mcg/kg/min", min:0.8, max:1.7, note:"0.8-1.7 mcg/kg/min"},
+  {cat:"근이완제", n:"Esmeron", amt:50, vol:100, defUnit:"mcg/kg/min", min:8, max:12, note:"8-12 mcg/kg/min"},
+  {cat:"근이완제", n:"Atracurium", amt:25, vol:100, defUnit:"mcg/kg/min", min:4, max:20, note:"4-20 mcg/kg/min"},
+  {cat:"근이완제", n:"Nimbex", amt:20, vol:100, defUnit:"mcg/kg/min", min:0.5, max:10, note:"0.5-10 mcg/kg/min"}
+];
+const CATS = ["승압/강심","진정제","진통제","근이완제"];
+const UNITS = ["mcg/kg/min","mcg/kg/hr","mg/kg/hr","mcg/hr","mg/hr","cc/hr"];
+
+let curCat = CATS[0], cur = DRUGS[0], curUnit = cur.defUnit;
+const $ = id => document.getElementById(id);
+const concMgPerCc = d => d.amt / d.vol;
+
+function toCcHr(d, unit, dose, wt){
+  const c = concMgPerCc(d);
+  let mgHr;
+  if(unit==="mcg/kg/min") mgHr = dose*wt*60/1000;
+  else if(unit==="mcg/kg/hr") mgHr = dose*wt/1000;
+  else if(unit==="mg/kg/hr") mgHr = dose*wt;
+  else if(unit==="mcg/hr") mgHr = dose/1000;
+  else if(unit==="mg/hr") mgHr = dose;
+  else if(unit==="cc/hr") return {cc:dose, mg:dose*c};
+  return {cc: mgHr/c, mg: mgHr};
+}
+
+function buildTabs(){
+  const t=$("cat-tabs"); t.innerHTML="";
+  CATS.forEach(c=>{
+    const b=document.createElement("button");
+    b.textContent=c; if(c===curCat) b.className="active";
+    b.onclick=()=>{curCat=c; cur=DRUGS.find(d=>d.cat===c); curUnit=cur.defUnit; buildTabs(); buildDrugs(); buildUnits(); resetDose(); update();};
+    t.appendChild(b);
+  });
+}
+function buildDrugs(){
+  const s=$("drug"); s.innerHTML="";
+  DRUGS.filter(d=>d.cat===curCat).forEach(d=>{
+    const o=document.createElement("option"); o.value=d.n; o.textContent=d.n; s.appendChild(o);
+  });
+  s.value=cur.n;
+}
+function buildUnits(){
+  const r=$("unit-row"); r.innerHTML="";
+  const opts = cur.unitVal==="U" ? ["U/min","cc/hr"] : UNITS;
+  opts.forEach(u=>{
+    const b=document.createElement("button");
+    b.textContent=u; if(u===curUnit) b.className="active";
+    b.onclick=()=>{curUnit=u; buildUnits(); update();};
+    r.appendChild(b);
+  });
+}
+function resetDose(){
+  const mid=(cur.min+cur.max)/2;
+  $("dose").max=cur.max*1.2 || 100;
+  $("dose").value=mid; $("dose-num").value=mid;
+}
+function update(){
+  const wt=+$("wt").value, dose=+$("dose-num").value;
+  $("wt-out").textContent=wt+" kg";
+  const c=concMgPerCc(cur);
+  $("conc-info").innerHTML="농도: <b>"+cur.amt+" mg / "+cur.vol+" cc</b> ("+c.toFixed(c<0.1?4:2)+" mg/cc) · 권장: "+cur.note;
+  $("dose-label").textContent=curUnit.includes("/kg")?"용량":"속도";
+
+  if(cur.unitVal==="U"){
+    $("cc-out").textContent = curUnit==="cc/hr"? dose.toFixed(1) : (dose/(cur.amt/cur.vol)*60).toFixed(1);
+    $("mg-card").style.opacity=.4; $("mg-out").textContent="—";
+    $("range-note").textContent="Vasopressin은 단위(U) 기반 약물입니다.";
+    return;
+  }
+  $("mg-card").style.opacity=1;
+  const res=toCcHr(cur,curUnit,dose,wt);
+  $("cc-out").textContent=res.cc<10?res.cc.toFixed(2):res.cc.toFixed(1);
+  $("mg-out").textContent=res.mg<1?res.mg.toFixed(3):res.mg.toFixed(2);
+  const lo=toCcHr(cur,cur.defUnit,cur.min,wt).cc, hi=toCcHr(cur,cur.defUnit,cur.max,wt).cc;
+  $("range-note").innerHTML="권장 범위 ("+cur.note+") → 체중 "+wt+"kg 기준 <b>"+(lo<10?lo.toFixed(2):lo.toFixed(1))+" ~ "+(hi<10?hi.toFixed(2):hi.toFixed(1))+" cc/hr</b>";
+}
+
+$("drug").onchange=e=>{cur=DRUGS.find(d=>d.n===e.target.value); curUnit=cur.defUnit; buildUnits(); resetDose(); update();};
+$("wt").oninput=update;
+$("dose").oninput=e=>{$("dose-num").value=(+e.target.value).toFixed(2); update();};
+$("dose-num").oninput=e=>{$("dose").value=e.target.value; update();};
+
+buildTabs(); buildDrugs(); buildUnits(); resetDose(); update();
+</script>
+</body>
+</html>
